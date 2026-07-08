@@ -1,0 +1,52 @@
+# 服务器部署用配置 — 复制到打好的 jar 同目录
+spring:
+  application:
+    name: course-scheduling-service
+  datasource:
+    dynamic:
+      primary: scheduling
+      datasource:
+        scheduling:
+          username: schedule
+          password: 你的密码
+          driver-class-name: com.mysql.cj.jdbc.Driver
+        config:
+          url: jdbc:mysql://127.0.0.1:3306/config_db?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+          username: schedule
+          password: 你的密码
+          driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+      config:
+        server-addr: 127.0.0.1:8848
+        file-extension: yaml
+
+server:
+  port: 8081
+
+optaplanner:
+  solver:
+    termination:
+      spent-limit: 30s
+
+llm:
+  provider: deepseek
+  api-key: sk-your-key-here
+  model: deepseek-chat
+  base-url: https://api.deepseek.com
+
+logging:
+  level:
+    com.course.scheduling: DEBUG
+    org.optaplanner: INFO

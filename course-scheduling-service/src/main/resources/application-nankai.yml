@@ -1,0 +1,30 @@
+# 南开大学部署配置
+course-scheduling:
+  school: nankai
+
+  datasource:
+    teacher:
+      type: nankai_jiaowu
+      params:
+        api-url: https://jw.nankai.edu.cn/api
+        token: demo-token
+    course:
+      type: nankai_jiaowu
+    classroom:
+      type: nankai_jiaowu
+    timeslot:
+      type: nankai_jiaowu
+
+  push:
+    channels:
+      - type: nankai_wechat
+        extra:
+          appId: wx_demo_appid
+          appSecret: demo_secret
+          templateId: demo_template
+      - type: http
+        url: https://jiaowu.nankai.edu.cn/api/schedule/import
+      - type: db_mysql
+        jdbcUrl: jdbc:mysql://localhost:3306/nankai_jiaowu
+        username: root
+        password: demo

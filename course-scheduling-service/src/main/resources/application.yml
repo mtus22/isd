@@ -1,0 +1,40 @@
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: jdbc:mysql://124.70.156.216:3306/scheduling_db?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: Passwd#123
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+
+# ========== 排课引擎配置 ==========
+optaplanner:
+  solver:
+    termination:
+      spent-limit: 30s
+
+# ========== 大模型配置 ==========
+llm:
+  provider: deepseek
+  api-key: sk-ee4186c86df44975a9203d361469a709
+  model: deepseek-chat
+  base-url: https://api.deepseek.com
+
+# ========== 日志 ==========
+logging:
+  level:
+    com.course.scheduling: DEBUG
+    org.optaplanner: INFO
