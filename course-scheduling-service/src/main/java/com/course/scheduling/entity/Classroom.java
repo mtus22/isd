@@ -26,6 +26,10 @@ public class Classroom {
     @Column(nullable = false)
     private Integer capacity;
 
+    /** 教室类型：普通教室/多媒体教室/阶梯教室/机房/实验室/活动室 */
+    @Column(name = "room_type")
+    private String type = "普通教室";
+
     /** 设备（JSON数组: ["投影","音响","多媒体"]） */
     @Column(columnDefinition = "TEXT")
     private String equipment;

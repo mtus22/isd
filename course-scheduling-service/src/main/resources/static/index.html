@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>高校智能排课系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div class="navbar">
+    <div class="brand"><span class="logo">🎓</span> 高校智能排课系统</div>
+    <div class="nav-tabs">
+      <div class="nav-tab" :class="{active: tab==='schedule'}" @click="tab='schedule'">排课看板</div>
+      <div class="nav-tab" :class="{active: tab==='calendar'}" @click="switchTab('calendar')">校历</div>
+      <div class="nav-tab" :class="{active: tab==='students'}" @click="switchTab('students')">学生</div>
+      <div class="nav-tab" :class="{active: tab==='teachers'}" @click="switchTab('teachers')">教师</div>
+      <div class="nav-tab" :class="{active: tab==='courses'}" @click="switchTab('courses')">课程</div>
+      <div class="nav-tab" :class="{active: tab==='classes'}" @click="switchTab('classes')">教学班</div>
+      <div class="nav-tab" :class="{active: tab==='constraints'}" @click="switchTab('constraints')">系统设置</div>
+      <div class="nav-tab" :class="{active: tab==='rooms'}" @click="switchTab('rooms')">教室</div>
+      <div class="nav-tab" :class="{active: tab==='datacenter'}" @click="switchTab('datacenter')">数据中心</div>
+      <div class="nav-tab" :class="{active: tab==='tempact'}" @click="switchTab('tempact')">临时活动</div>
+      <div class="nav-tab" :class="{active: tab==='practice'}" @click="switchTab('practice')">实践教学</div>
+    </div>
+    <div class="stats">
+      <span>👨‍🎓 <b>{{ overview.students || 0 }}</b> 学生</span>
+      <span>👩‍🏫 <b>{{ overview.teachers || 0 }}</b> 教师</span>
+      <span>📚 <b>{{ overview.courses || 0 }}</b> 课程</span>
+      <span>🏫 <b>{{ overview.classrooms || 0 }}</b> 教室</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="schedule-view" v-if="tab==='schedule'">
+      <!-- 方案卡片区 -->
+      <div class="panel">
+        <div class="panel-header">
+          <span>📋 排课方案（一键生成 3 套，可切换）</span>
+          <div class="toolbar">
+            <button class="btn btn-ghost" @click="continueSchedule">
+              🔄 沿用上期排课
+            </button>
+            <button class="btn btn-ghost" @click="evaluateSchemes" :disabled="!schemes.length || evaluating">
+              {{ evaluating ? 'AI 分析中…' : '🤖 AI 评估方案' }}
+            </button>
+            <select v-model="selectedGroupId" style="padding:8px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:13px">
+              <option :value="null">默认约束组</option>
+              <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+            </select>
+            <button class="btn btn-primary" @click="runScheduling" :disabled="running">
+              {{ running ? '排课中…' : '⚡ 一键排课' }}
+            </button>
+          </div>
+        </div>
+        <div class="schemes-row" v-if="schemes.length">
+          <div class="scheme-card" v-for="s in schemes" :key="s.name"
+               :class="{active: selectedScheme===s.name}" @click="selectScheme(s.name)">
+            <div class="s-name">{{ s.name }} <span style="font-size:11px;color:#94a3b8">· {{ s.focus }}</span>
+              <span v-if="confirmedScheme===s.name" style="font-size:11px;color:#107c10;margin-left:6px">✓ 已确认</span>
+            </div>
+            <div class="s-score">{{ (s.violations || '无硬约束冲突').includes('无') ? '✅' : '⚠️' }} {{ s.violations || '无硬约束冲突' }} | 扣分 {{ softPenalty(s.score) }}</div>
+            <div class="s-metrics">
+              <div class="s-metric" v-for="m in s.metrics" :key="m.name">
+                <span>{{ m.name }}</span><span>{{ m.value }}</span>
+              </div>
+            </div>
+            <button class="btn btn-ghost" style="margin-top:6px;padding:3px 10px;font-size:12px;width:100%" @click.stop="confirmScheme(s.name)">
+              {{ confirmedScheme===s.name ? '已确认' : '确认' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 课表 + AI -->
+      <div class="workspace">
+        <div class="left">
+          <div class="panel" style="flex:1">
+            <div class="panel-header">
+              <span>📅 课表看板（当前：{{ selectedScheme }}）</span>
+              <div class="toolbar">
+                <select v-model="scheduleView" @change="resetScheduleFilter" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;font-size:13px">
+                  <option value="class">👨‍🎓 学生课表</option>
+                  <option value="teachingClass">📚 教学班课表</option>
+                  <option value="teacher">👩‍🏫 老师课表</option>
+                  <option value="room">🏫 教室课表</option>
+                </select>
+                <div class="search-select" style="position:relative">
+                  <div class="search-select-input" @click="showFilterDropdown=!showFilterDropdown">
+                    <span>{{ scheduleFilter || '请选择' }}</span>
+                    <span class="arrow">▼</span>
+                  </div>
+                  <div v-if="showFilterDropdown" class="search-dropdown">
+                    <input v-model="searchKw" @click.stop placeholder="🔍 搜索..." class="search-input" />
+                    <div v-for="o in filteredOptions" :key="o" class="search-option" @mousedown.prevent="selectOption(o)">{{ o }}</div>
+                  </div>
+                </div>
+                <span class="score-badge" style="font-size:12px;color:#94a3b8">{{ currentScore }}</span>
+              </div>
+            </div>
+            <div class="timetable-wrap">
+              <table class="timetable">
+                <thead><tr><th class="period-col">节次</th><th v-for="d in 7" :key="d">{{ dayName(d) }}</th></tr></thead>
+                <tbody>
+                  <tr v-for="p in periods" :key="p">
+                    <td class="period-col">{{ p }}-{{ p+1 }}节</td>
+                    <td v-for="d in 7" :key="d">
+                      <div v-if="grid[d][p].length" class="cell-stack">
+                        <div v-for="item in grid[d][p]" :key="item.id" class="course-card" draggable="true" @dragstart="onDragStart($event, item)"
+                             :class="{ 'type-mismatch': item.typeMismatch }"
+                             :style="{ background: courseStyle(item.courseName).bg, borderLeftColor: item.typeMismatch ? '#d13438' : courseStyle(item.courseName).border }">
+                          <div class="cname">{{ item.teachingClassName }} <span v-if="weekLabel(item)" class="week-tag">{{ weekLabel(item) }}</span></div>
+                          <div class="meta">👨‍🏫 {{ item.teacherName }}<template v-if="item.secondTeacherName"> + {{ item.secondTeacherName }}</template></div>
+                          <div class="meta">🏫 {{ item.room }}</div>
+                          <div class="meta" v-if="holidayLabel(item)" style="color:#d13438">⚠ {{ holidayLabel(item) }}</div>
+                        </div>
+                      </div>
+                      <div v-else class="empty-cell" :class="{dragover: dropTarget===d+'-'+p}"
+                           @dragover.prevent="dropTarget=d+'-'+p" @dragleave="dropTarget=''" @drop="onDrop($event, d, p)">拖到这里</div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="right">
+          <div class="panel chat">
+            <div class="panel-header"><span>🤖 AI 排课助手</span></div>
+            <div class="chat-messages" ref="msgBox">
+              <div class="msg ai">你好，用自然语言调课，比如「把张老师周三的课调到周四」</div>
+              <div v-for="(m, i) in messages" :key="i" class="msg" :class="[m.role, m.error ? 'error' : '']" v-html="renderMarkdown(m.text)"></div>
+              <div v-if="aiThinking" class="msg ai">正在思考…</div>
+            </div>
+            <div class="quick">
+              <span class="quick-tag" v-for="q in quickMsgs" :key="q" @click="sendQuick(q)">{{ q }}</span>
+            </div>
+            <div class="chat-input">
+              <input v-model="input" placeholder="例如：把张老师周三的课调到周四" @keyup.enter="send" />
+              <button @click="send" :disabled="aiThinking">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='calendar'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>📅 校历</span>
+          <div class="toolbar">
+            <span style="font-size:12px;color:#94a3b8">{{ calendarInfo }}</span>
+            <button class="btn btn-ghost" style="padding:4px 14px;font-size:12px" @click="openTermForm()">✏️ 编辑学期信息</button>
+          </div>
+        </div>
+        <div class="calendar-day-wrap">
+          <div class="calendar-week-row calendar-head">
+            <div class="cwr-label"></div>
+            <div v-for="wd in ['周一','周二','周三','周四','周五','周六','周日']" :key="wd" class="calendar-day calendar-head-day">{{ wd }}</div>
+          </div>
+          <div v-for="week in calendarDays" :key="week.week" class="calendar-week-row">
+            <div class="cwr-label">第{{ week.week }}周</div>
+            <div v-for="day in week.days" :key="day.month + '-' + day.day" class="calendar-day" :class="{ 'is-holiday': day.holiday, 'is-weekend': day.weekend }">
+              <div class="cd-date">{{ day.month }}.{{ day.day }}</div>
+              <div v-if="day.holiday" class="cd-holiday">{{ day.holidayName }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="panel" style="flex-shrink:0">
+        <div class="panel-header"><span>🎉 节假日管理（{{ holidays.length }} 个）</span>
+          <button class="btn btn-ghost" style="padding:4px 14px;font-size:12px" @click="openHolidayForm()">➕ 新增节假日</button>
+        </div>
+        <div class="data-table-wrap" style="max-height:240px">
+          <table class="data-table">
+            <thead><tr><th>名称</th><th>开始日期</th><th>结束日期</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="h in holidays" :key="h.id">
+                <td>{{ h.name }}</td><td>{{ h.startDate }}</td><td>{{ h.endDate }}</td>
+                <td>
+                  <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px" @click="openHolidayForm(h)">编辑</button>
+                  <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px;color:#d13438" @click="deleteHoliday(h)">删除</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='students'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>👨‍🎓 学生信息（{{ students.length }} 人）</span></div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>学号</th><th>姓名</th><th>性别</th><th>年级</th><th>专业</th><th>院系</th><th>行政班</th></tr></thead>
+            <tbody><tr v-for="s in students" :key="s.id"><td>{{ s.studentNo }}</td><td>{{ s.name }}</td><td>{{ s.gender }}</td><td>{{ s.grade }}</td><td>{{ s.major }}</td><td>{{ s.department }}</td><td><span class="tag">{{ s.adminClass }}</span></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='teachers'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>👩‍🏫 教师信息（{{ teachers.length }} 人）</span></div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>姓名</th><th>院系</th><th>每周最大课时</th><th>偏好时间</th><th>避开时间</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="t in teachers" :key="t.id"><td>{{ t.name }}</td><td>{{ t.department }}</td><td>{{ t.maxHoursPerWeek }}</td><td>{{ t.preferredTimes || '—' }}</td><td>{{ t.avoidTimes || '—' }}</td><td><button class="btn btn-ghost" style="padding:2px 10px;font-size:11px" @click="openTeacherForm(t)">编辑</button></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='courses'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>📖 课程信息（{{ coursesList.length }} 门）</span></div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>课程名称</th><th>学分</th><th>专业</th><th>课程性质</th><th>推荐教师</th></tr></thead>
+            <tbody><tr v-for="c in coursesList" :key="c.id"><td>{{ c.name }}</td><td>{{ c.credits }}</td><td>{{ c.major }}</td><td><span class="tag">{{ c.courseNature || '必修课' }}</span></td><td>{{ recommendTeachers(c.major) }}</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='classes'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>📚 教学班信息（{{ classes.length }} 个）</span></div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>班级代码</th><th>班级名称</th><th>课程</th><th>主讲教师</th><th>辅讲教师</th><th>行政班</th><th>人数</th><th>所需教室</th><th>周次</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="c in classes" :key="c.id"><td>{{ c.classCode }}</td><td>{{ c.className }}</td><td>{{ c.courseName }}</td><td>{{ teacherName(c.teacherId) }}</td><td>{{ teacherName(c.secondTeacherId) }}</td><td><span class="tag">{{ c.adminClass }}</span></td><td>{{ c.studentCount }}</td><td>{{ c.requiredRoomType || '不限' }}</td><td>{{ c.weekType }} {{ c.startWeek }}-{{ c.endWeek }}周</td><td><button class="btn btn-ghost" style="padding:4px 12px;font-size:12px" @click="viewStudents(c)">查看学生</button></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='constraints'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>⚙️ 系统设置</span></div>
+        <div class="data-table-wrap">
+          <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0">
+            <div style="font-size:14px;font-weight:700;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center">
+              <span>🕐 排课时间设置</span>
+              <button class="btn btn-ghost" style="padding:4px 14px;font-size:12px" @click="openArrConfigForm">编辑</button>
+            </div>
+            <div v-for="c in arrConfig" :key="c.id" style="font-size:13px;color:#475569;line-height:1.8">
+              {{ c.xn }}学年 第{{ c.xq }}学期 · 学期 {{ c.weeksPerTerm }} 周 · 每周 {{ c.daysPerWeek }} 天 · 上午 {{ c.morningPeriods }} 节 · 下午 {{ c.afternoonPeriods }} 节 · 晚上 {{ c.eveningPeriods }} 节
+            </div>
+          </div>
+          <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0">
+            <div style="font-size:14px;font-weight:700;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center">
+              <span>约束组（把规则放进去，排课时选择）</span>
+              <button class="btn btn-primary" style="padding:4px 14px;font-size:12px" @click="openGroupForm()">+ 新建约束组</button>
+            </div>
+            <div v-for="g in groups" :key="g.id" style="display:inline-block;border:1px solid #e2e8f0;border-radius:8px;padding:10px 16px;margin:0 10px 10px 0;background:#f8fafc">
+              <div style="font-weight:700">{{ g.name }} <span style="font-size:11px;color:#94a3b8">{{ g.version }}</span></div>
+              <div style="font-size:12px;color:#64748b;margin-top:2px">{{ g.description }}</div>
+              <div style="font-size:12px;color:#94a3b8;margin-top:4px">包含 {{ g.rules ? g.rules.length : 0 }} 条规则</div>
+              <div style="margin-top:8px;display:flex;gap:6px">
+                <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px" @click="manageGroupRules(g)">管理规则</button>
+                <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px" @click="openGroupForm(g)">编辑</button>
+                <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px;color:#d13438" @click="deleteGroup(g)">删除</button>
+              </div>
+            </div>
+          </div>
+          <div style="padding:14px 16px">
+            <div style="font-size:14px;font-weight:700;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center">
+              <span>约束规则</span>
+              <button class="btn btn-primary" style="padding:4px 14px;font-size:12px" @click="openRuleForm()">+ 新建规则</button>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>规则名称</th><th>类型</th><th>规则逻辑</th><th>启用</th><th>权重</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="r in rules" :key="r.id">
+                  <td>{{ r.name }}</td>
+                  <td><span :class="r.type==='硬约束' ? 'tag' : ''">{{ r.type }}</span></td>
+                  <td>{{ r.description }}</td>
+                  <td><input type="checkbox" v-model="r.enabled" @change="saveRule(r)" /></td>
+                  <td><input v-if="r.type==='软约束'" type="number" v-model.number="r.weight" @change="saveRule(r)" style="width:60px;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px" /></td>
+                  <td>
+                    <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px" @click="openRuleForm(r)">编辑</button>
+                    <button class="btn btn-ghost" style="padding:2px 10px;font-size:11px;color:#d13438" @click="deleteRule(r)">删除</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='rooms'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>🏫 教室信息（{{ rooms.length }} 间）</span></div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead><tr><th>教室编号</th><th>楼栋</th><th>类型</th><th>容量</th><th>设备</th></tr></thead>
+            <tbody><tr v-for="r in rooms" :key="r.id"><td>{{ r.name }}</td><td>{{ r.building }}</td><td><span class="tag">{{ r.type }}</span></td><td>{{ r.capacity }} 人</td><td>{{ r.equipment }}</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='datacenter'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>🔗 数据中心 · 数据拉取与排课结果推送</span></div>
+        <div class="data-table-wrap">
+          <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0">
+            <div style="font-size:14px;font-weight:700;margin-bottom:10px">📥 数据拉取（从教务系统拉取基础数据）</div>
+            <div style="font-size:12px;color:#64748b;margin-bottom:10px">对接方式：<span class="tag">WebAPI</span> HTTP 接口　<span class="tag">Kettle</span> 数据库直连　<span class="tag">Excel</span> 文件导入</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-ghost" style="padding:6px 14px;font-size:12px" @click="pullData('nankai_jiaowu')">📥 拉取基础数据（WebAPI）</button>
+            </div>
+            <div v-if="pullResult" style="margin-top:10px;font-size:12px;color:#107c10">{{ pullResult }}</div>
+          </div>
+          <div style="padding:16px">
+            <div style="font-size:14px;font-weight:700;margin-bottom:10px">字段映射（源字段 → 目标系统字段，可自定义）</div>
+            <table class="data-table">
+              <thead><tr><th>源字段</th><th>中文名</th><th>目标字段名</th></tr></thead>
+              <tbody>
+                <tr v-for="(name, field) in dcFields" :key="field">
+                  <td>{{ field }}</td>
+                  <td>{{ name }}</td>
+                  <td><input v-model="dcMapping[field]" style="padding:5px 8px;border:1px solid #e2e8f0;border-radius:4px;width:200px" /></td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="margin-top:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <span>目标表名：</span>
+              <input v-model="dcTable" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px;width:200px" />
+              <span>格式：</span>
+              <select v-model="dcFormat" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:4px">
+                <option value="excel">Excel(CSV)</option>
+                <option value="sql">SQL(INSERT)</option>
+                <option value="json">JSON</option>
+              </select>
+              <button class="btn btn-primary" @click="doExport">📤 导出</button>
+            </div>
+            <div v-if="dcResult" style="margin-top:14px">
+              <div style="font-size:13px;color:#64748b;margin-bottom:6px">导出结果（{{ dcResult.count }} 条 · {{ dcResult.format }}）</div>
+              <pre style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px;max-height:320px;overflow:auto;font-size:12px;white-space:pre-wrap">{{ dcResult.content }}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='tempact'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>📌 临时活动（停课/补课/借用教室）</span></div>
+        <div class="data-table-wrap">
+          <div style="padding:14px 16px">
+            <button class="btn btn-primary" style="padding:4px 14px;font-size:12px" @click="openTempActForm()">+ 新建临时活动</button>
+          </div>
+          <table class="data-table">
+            <thead><tr><th>标题</th><th>类型</th><th>星期</th><th>节次</th><th>教室</th><th>说明</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="a in tempActs" :key="a.id"><td>{{ a.title }}</td><td><span class="tag">{{ a.type }}</span></td><td>{{ a.dayOfWeek ? dayName(a.dayOfWeek) : '—' }}</td><td>{{ a.startPeriod }}-{{ a.endPeriod }}节</td><td>{{ a.room || '—' }}</td><td>{{ a.description || '—' }}</td><td><button class="btn btn-ghost" style="padding:2px 10px;font-size:11px;color:#d13438" @click="deleteTempAct(a)">删除</button></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="data-view" v-else-if="tab==='practice'">
+      <div class="panel" style="flex:1">
+        <div class="panel-header"><span>🏭 实践教学（课程设计/毕业设计/实习）</span></div>
+        <div class="data-table-wrap">
+          <div style="padding:14px 16px">
+            <button class="btn btn-primary" style="padding:4px 14px;font-size:12px" @click="openPracticeForm()">+ 新建实践教学</button>
+          </div>
+          <table class="data-table">
+            <thead><tr><th>类型</th><th>名称</th><th>班级</th><th>周次</th><th>说明</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="p in practices" :key="p.id"><td><span class="tag">{{ p.type }}</span></td><td>{{ p.name }}</td><td>{{ p.className || '—' }}</td><td>{{ p.startWeek }}-{{ p.endWeek }}周</td><td>{{ p.description || '—' }}</td><td><button class="btn btn-ghost" style="padding:2px 10px;font-size:11px;color:#d13438" @click="deletePractice(p)">删除</button></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教学班学生弹窗 -->
+  <div v-if="studentModal.show" class="modal-mask" @click="closeModal">
+    <div class="modal" @click.stop>
+      <div class="modal-header">
+        <span>👨‍🎓 {{ studentModal.title }} 的学生（{{ studentModal.list.length }} 人）</span>
+        <span style="cursor:pointer;font-size:18px" @click="closeModal">✕</span>
+      </div>
+      <div class="modal-body">
+        <table class="data-table">
+          <thead><tr><th>学号</th><th>姓名</th><th>性别</th><th>专业</th><th>行政班</th></tr></thead>
+          <tbody><tr v-for="s in studentModal.list" :key="s.id"><td>{{ s.studentNo }}</td><td>{{ s.name }}</td><td>{{ s.gender }}</td><td>{{ s.major }}</td><td>{{ s.adminClass }}</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 约束组表单弹窗 -->
+  <div v-if="groupForm.show" class="modal-mask" @click="groupForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>{{ groupForm.id ? '编辑约束组' : '新建约束组' }}</span>
+        <span style="cursor:pointer;font-size:18px" @click="groupForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">名称</label><input v-model="groupForm.name" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">描述</label><input v-model="groupForm.description" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">课程均衡权重</label><input v-model.number="groupForm.courseSpreadWeight" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">教师偏好权重</label><input v-model.number="groupForm.teacherPreferredWeight" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">教师避开权重</label><input v-model.number="groupForm.teacherAvoidWeight" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">教室匹配权重</label><input v-model.number="groupForm.classroomFitWeight" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveGroup">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 规则表单弹窗 -->
+  <div v-if="ruleForm.show" class="modal-mask" @click="ruleForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>{{ ruleForm.id ? '编辑规则' : '新建规则' }}</span>
+        <span style="cursor:pointer;font-size:18px" @click="ruleForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">规则名称</label><input v-model="ruleForm.name" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">规则代码（对应引擎实现）</label><input v-model="ruleForm.code" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">类型</label><select v-model="ruleForm.type" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px"><option value="硬约束">硬约束</option><option value="软约束">软约束</option></select></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">说明</label><input v-model="ruleForm.description" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">权重（软约束用）</label><input v-model.number="ruleForm.weight" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveRuleForm">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 约束组管理规则弹窗 -->
+  <div v-if="groupRuleForm.show" class="modal-mask" @click="groupRuleForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>为「{{ groupRuleForm.groupName }}」选择规则</span>
+        <span style="cursor:pointer;font-size:18px" @click="groupRuleForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div v-for="r in rules" :key="r.id" style="padding:8px 0;border-bottom:1px solid #f0f0f0;display:flex;align-items:center">
+          <input type="checkbox" :value="r.id" v-model="groupRuleForm.checkedRuleIds" style="margin-right:10px" />
+          <span style="font-size:13px;flex:1">{{ r.name }}（{{ r.type }}）</span>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:14px" @click="saveGroupRules">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 排课时间设置编辑弹窗 -->
+  <div v-if="arrConfigForm.show" class="modal-mask" @click="arrConfigForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>编辑排课时间设置</span>
+        <span style="cursor:pointer;font-size:18px" @click="arrConfigForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">周排课天数</label><input v-model.number="arrConfigForm.daysPerWeek" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">上午排课节数</label><input v-model.number="arrConfigForm.morningPeriods" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">下午排课节数</label><input v-model.number="arrConfigForm.afternoonPeriods" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">晚上排课节数</label><input v-model.number="arrConfigForm.eveningPeriods" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px;display:flex;gap:20px">
+          <label style="font-size:13px;display:flex;align-items:center;gap:6px"><input v-model="arrConfigForm.arrangeSaturday" type="checkbox" /> 排周六</label>
+          <label style="font-size:13px;display:flex;align-items:center;gap:6px"><input v-model="arrConfigForm.arrangeSunday" type="checkbox" /> 排周日</label>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:14px">不勾选时自动排课只排周一到周五，周六日可手工调课</div>
+        <button class="btn btn-primary" style="width:100%" @click="saveArrConfig">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教师编辑弹窗 -->
+  <div v-if="teacherForm.show" class="modal-mask" @click="teacherForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>编辑教师 · {{ teacherForm.name }}</span>
+        <span style="cursor:pointer;font-size:18px" @click="teacherForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">每周最大课时</label><input v-model.number="teacherForm.maxHoursPerWeek" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">偏好时间（JSON，如 ["1","2"] 表示周一、周二）</label><input v-model="teacherForm.preferredTimes" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">避开时间（JSON，如 ["5"] 表示周五）</label><input v-model="teacherForm.avoidTimes" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveTeacher">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 临时活动表单弹窗 -->
+  <div v-if="tempActForm.show" class="modal-mask" @click="tempActForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>新建临时活动</span>
+        <span style="cursor:pointer;font-size:18px" @click="tempActForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">标题</label><input v-model="tempActForm.title" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">类型</label><select v-model="tempActForm.type" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px"><option value="停课">停课</option><option value="补课">补课</option><option value="借用教室">借用教室</option></select></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">星期</label><select v-model.number="tempActForm.dayOfWeek" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px"><option :value="1">周一</option><option :value="2">周二</option><option :value="3">周三</option><option :value="4">周四</option><option :value="5">周五</option></select></div>
+        <div style="margin-bottom:10px;display:flex;gap:10px"><div style="flex:1"><label style="font-size:13px">开始节次</label><input v-model.number="tempActForm.startPeriod" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div><div style="flex:1"><label style="font-size:13px">结束节次</label><input v-model.number="tempActForm.endPeriod" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">教室</label><input v-model="tempActForm.room" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">说明</label><input v-model="tempActForm.description" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveTempAct">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 实践教学表单弹窗 -->
+  <div v-if="practiceForm.show" class="modal-mask" @click="practiceForm.show=false">
+    <div class="modal" @click.stop style="width:480px">
+      <div class="modal-header">
+        <span>新建实践教学</span>
+        <span style="cursor:pointer;font-size:18px" @click="practiceForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">类型</label><select v-model="practiceForm.type" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px"><option value="课程设计">课程设计</option><option value="毕业设计">毕业设计</option><option value="实习">实习</option></select></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">名称</label><input v-model="practiceForm.name" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">班级</label><input v-model="practiceForm.className" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:10px;display:flex;gap:10px"><div style="flex:1"><label style="font-size:13px">起始周</label><input v-model.number="practiceForm.startWeek" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div><div style="flex:1"><label style="font-size:13px">结束周</label><input v-model.number="practiceForm.endWeek" type="number" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">说明</label><input v-model="practiceForm.description" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="savePractice">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 节假日表单弹窗 -->
+  <div v-if="holidayForm.show" class="modal-mask" @click="holidayForm.show=false">
+    <div class="modal" @click.stop style="width:420px">
+      <div class="modal-header">
+        <span>{{ holidayForm.id ? '编辑节假日' : '新增节假日' }}</span>
+        <span style="cursor:pointer;font-size:18px" @click="holidayForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px"><label style="font-size:13px">名称</label><input v-model="holidayForm.name" placeholder="如：国庆节" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px;display:flex;gap:10px"><div style="flex:1"><label style="font-size:13px">开始日期</label><input v-model="holidayForm.startDate" type="date" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div><div style="flex:1"><label style="font-size:13px">结束日期</label><input v-model="holidayForm.endDate" type="date" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveHoliday">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 学期信息编辑弹窗 -->
+  <div v-if="termForm.show" class="modal-mask" @click="termForm.show=false">
+    <div class="modal" @click.stop style="width:440px">
+      <div class="modal-header">
+        <span>编辑学期信息</span>
+        <span style="cursor:pointer;font-size:18px" @click="termForm.show=false">✕</span>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:10px;display:flex;gap:10px"><div style="flex:1"><label style="font-size:13px">学年</label><input v-model="termForm.xn" placeholder="如 2026" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div><div style="flex:1"><label style="font-size:13px">学期</label><select v-model="termForm.xq" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px"><option value="1">第一学期</option><option value="2">第二学期</option></select></div></div>
+        <div style="margin-bottom:10px"><label style="font-size:13px">开学日期（第1周周一）</label><input v-model="termForm.termStartDate" type="date" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <div style="margin-bottom:14px"><label style="font-size:13px">学期上课周数</label><input v-model.number="termForm.weeksPerTerm" type="number" min="1" max="30" style="width:100%;padding:7px 10px;border:1px solid #e2e8f0;border-radius:4px;margin-top:4px" /></div>
+        <button class="btn btn-primary" style="width:100%" @click="saveTermForm">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一键排课 loading 遮罩 -->
+  <div v-if="running" class="loading-mask">
+    <div class="loading-box">
+      <div class="loading-spinner"></div>
+      <div style="margin-top:14px;font-size:14px;font-weight:600;color:#1a1a1a">正在排课，请稍候…</div>
+      <div style="margin-top:6px;font-size:12px;color:#6b6b6b">约束求解中，约需 30 秒</div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

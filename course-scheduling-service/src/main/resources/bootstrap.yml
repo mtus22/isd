@@ -4,12 +4,18 @@ spring:
   cloud:
     nacos:
       config:
+        # 本机无 Nacos，禁用配置中心（生产环境改为 true 并指向真实地址）
+        enabled: false
+        import-check:
+          enabled: false
         server-addr: 127.0.0.1:8848
         file-extension: yaml
         namespace: public
         group: DEFAULT_GROUP
         refresh-enabled: true
       discovery:
+        # 本机无 Nacos，禁用服务注册发现
+        enabled: false
         server-addr: 127.0.0.1:8848
         namespace: public
         group: DEFAULT_GROUP

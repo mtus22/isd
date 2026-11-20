@@ -4,6 +4,7 @@ import com.course.scheduling.entity.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.optaplanner.core.api.domain.constraintweight.ConstraintConfigurationProvider;
 import org.optaplanner.core.api.domain.solution.PlanningEntityCollectionProperty;
 import org.optaplanner.core.api.domain.solution.PlanningScore;
 import org.optaplanner.core.api.domain.solution.PlanningSolution;
@@ -28,19 +29,29 @@ public class ScheduleSolution {
     @ValueRangeProvider(id = "timeSlotRange")
     private List<TimeSlot> timeSlots;
 
-    /** 问题事实：所有教室 */
+    /** 问题事实：所有课程（显式声明，保证 OptaPlanner clone 时字段完整） */
     @ProblemFactCollectionProperty
-    @ValueRangeProvider(id = "classroomRange")
+    private List<Course> courses;
+
+    /** 问题事实：所有教学班（排课单位，显式声明保证 clone 完整） */
+    @ProblemFactCollectionProperty
+    private List<TeachingClass> teachingClasses;
+
+    /** 问题事实：所有教室（值范围由 ScheduleAssignment 动态提供，按课程类型过滤） */
+    @ProblemFactCollectionProperty
     private List<Classroom> classrooms;
 
     /** 问题事实：所有教师 */
     @ProblemFactCollectionProperty
-    @ValueRangeProvider(id = "teacherRange")
     private List<Teacher> teachers;
 
     /** 规划实体：排课分配列表 */
     @PlanningEntityCollectionProperty
     private List<ScheduleAssignment> assignments;
+
+    /** 约束权重配置 */
+    @ConstraintConfigurationProvider
+    private SchedulingConstraintConfig constraintConfiguration;
 
     /** 得分 */
     @PlanningScore

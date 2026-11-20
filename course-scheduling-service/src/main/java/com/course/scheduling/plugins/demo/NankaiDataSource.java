@@ -66,16 +66,16 @@ public class NankaiDataSource implements DataSource {
 
         // 演示数据
         List<Course> list = new ArrayList<>();
-        list.add(createCourse(1L, "计算机组成原理", 4, 4, "计科2101班", 40, 1L));
-        list.add(createCourse(2L, "数据结构与算法", 3, 3, "计科2101班", 40, 2L));
-        list.add(createCourse(3L, "操作系统", 3, 3, "计科2101班", 40, 1L));
-        list.add(createCourse(4L, "软件工程导论", 2, 2, "软件2101班", 35, 3L));
-        list.add(createCourse(5L, "高等数学A", 5, 4, "计科2101班", 40, 4L));
-        list.add(createCourse(6L, "线性代数", 3, 3, "软件2101班", 35, 4L));
-        list.add(createCourse(7L, "数字电路", 3, 3, "电子信息2101班", 30, 5L));
-        list.add(createCourse(8L, "大学英语III", 2, 2, "计科2101班", 40, 6L));
-        list.add(createCourse(9L, "大学物理B", 3, 3, "计科2101班", 40, 7L));
-        list.add(createCourse(10L, "Python程序设计", 2, 2, "软件2101班", 35, 8L));
+        list.add(createCourse(1L, "计算机组成原理", 4));
+        list.add(createCourse(2L, "数据结构与算法", 3));
+        list.add(createCourse(3L, "操作系统", 3));
+        list.add(createCourse(4L, "软件工程导论", 2));
+        list.add(createCourse(5L, "高等数学A", 5));
+        list.add(createCourse(6L, "线性代数", 3));
+        list.add(createCourse(7L, "数字电路", 3));
+        list.add(createCourse(8L, "大学英语III", 2));
+        list.add(createCourse(9L, "大学物理B", 3));
+        list.add(createCourse(10L, "Python程序设计", 2));
         log.info("拉取到 {} 门课程", list.size());
         return list;
     }
@@ -123,16 +123,11 @@ public class NankaiDataSource implements DataSource {
         return t;
     }
 
-    private Course createCourse(Long id, String name, Integer credits,
-                                Integer periodsPerWeek, String className,
-                                Integer studentCount, Long teacherId) {
+    private Course createCourse(Long id, String name, Integer credits) {
         Course c = new Course();
         c.setId(id);
         c.setName(name);
         c.setCredits(credits);
-        c.setPeriodsPerWeek(periodsPerWeek);
-        c.setTotalWeeks(18);
-        c.setGrade("2021级");
         c.setMajor(name.contains("计") || name.contains("Python") ? "计算机科学与技术"
                 : name.contains("软件") ? "软件工程"
                 : name.contains("电子") ? "电子信息工程"
@@ -140,9 +135,8 @@ public class NankaiDataSource implements DataSource {
                 : name.contains("英语") ? "英语"
                 : name.contains("数学") || name.contains("代数") ? "数学与应用数学"
                 : "计算机科学与技术");
-        c.setClassName(className);
-        c.setStudentCount(studentCount);
-        c.setTeacherId(teacherId);
+        c.setIsPhysical(name.contains("体育"));
+        c.setCourseNature("必修课");
         return c;
     }
 

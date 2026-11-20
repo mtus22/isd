@@ -6,8 +6,10 @@
 
     <solutionClass>com.course.scheduling.solver.ScheduleSolution</solutionClass>
     <entityClass>com.course.scheduling.solver.ScheduleAssignment</entityClass>
-    <constraintProviderClass>com.course.scheduling.solver.SchedulingConstraintProvider</constraintProviderClass>
+    <scoreDirectorFactory>
+        <constraintProviderClass>com.course.scheduling.solver.SchedulingConstraintProvider</constraintProviderClass>
+    </scoreDirectorFactory>
     <termination>
-        <spentLimit>PT30S</spentLimit>
+        <spentLimit>PT3S</spentLimit>
     </termination>
 </solver>

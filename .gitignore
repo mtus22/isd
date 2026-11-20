@@ -1,0 +1,13 @@
+# IDE
+.idea/
+*.iml
+
+# 构建产物
+target/
+*.jar
+*.tar.gz
+
+# 临时分析文件
+_*.txt
+_*.json
+_nnsd_baseline.json
